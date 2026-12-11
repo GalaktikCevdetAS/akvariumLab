@@ -1,13 +1,12 @@
 'use client';
-
 import { useEffect, useState } from 'react';
-import { Fish, ShoppingCart, AlertTriangle, Sun } from 'lucide-react';
-import { useAquariumStore } from '@/store/useAquariumStore';
-import AquariumScene from '@/components/3d/AquariumScene';
-import SearchBar from '@/components/ui/SearchBar';
-import CatalogDrawer from '@/components/ui/CatalogDrawer';
-import SideStatusPanel from '@/components/ui/SideStatusPanel';
-import ShoppingCartPanel from '@/components/ui/ShoppingCartPanel';
+import { Fish, ShoppingCart, AlertTriangle, Sun, X } from 'lucide-react';
+import { useAquariumStore, isLightProduct } from '../../store/useAquariumStore';
+import AquariumScene from '../../components/3d/AquariumScene';
+import SearchBar from '../../components/ui/SearchBar';
+import CatalogDrawer from '../../components/ui/CatalogDrawer';
+import SideStatusPanel from '../../components/ui/SideStatusPanel';
+import ShoppingCartPanel from '../../components/ui/ShoppingCartPanel';
 
 export default function HomePage() {
   const loadCatalog = useAquariumStore((state) => state.loadCatalog);
@@ -15,167 +14,206 @@ export default function HomePage() {
   const ecosystemStatus = useAquariumStore((state) => state.ecosystemStatus);
   const lightHours = useAquariumStore((state) => state.lightHours);
   const setLightHours = useAquariumStore((state) => state.setLightHours);
+  const actionError = useAquariumStore((state) => state.actionError);
+  const clearActionError = useAquariumStore((state) => state.clearActionError);
 
   const [fps, setFps] = useState(60);
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
 
   useEffect(() => {
-    if (loadCatalog) {
-      loadCatalog();
-    }
+    loadCatalog();
   }, [loadCatalog]);
 
-  const totalItemsCount = tankItems.reduce((acc, item) => acc + item.quantity, 0);
-  const totalPrice = tankItems.reduce((acc, item) => acc + item.product.price * item.quantity, 0);
+  useEffect(() => {
+    if (!actionError) return;
+    const timer = setTimeout(() => {
+      clearActionError();
+    }, 4500);
+    return () => clearTimeout(timer);
+  }, [actionError, clearActionError]);
 
-  // Tanka LED aydınlatma eklendi mi kontrolü
-  const hasLightAdded = tankItems.some((item) => item.product.lumen > 0 && item.quantity > 0);
+  const totalItemsCount = tankItems.reduce(
+    (acc, item) => acc + item.quantity,
+    0
+  );
+  const totalPrice = tankItems.reduce(
+    (acc, item) => acc + item.product.price * item.quantity,
+    0
+  );
+  const hasLightAdded = tankItems.some(
+    (item) =>
+      (item.product.lumen > 0 || isLightProduct(item.product)) &&
+      item.quantity > 0
+  );
   const warnings = ecosystemStatus.warnings;
 
   return (
     <main
       className="relative w-screen h-screen overflow-hidden bg-[#060d18] select-none flex"
-      style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', backgroundColor: '#060d18' }}
+      style={{
+        position: 'relative',
+        width: '100vw',
+        height: '100vh',
+        overflow: 'hidden',
+        backgroundColor: '#060d18',
+      }}
     >
-      {/* 1. Sol Genişletilmiş Katalog Paneli (Açıldığında sağ tarafı sıkıştırır) */}
+      {/* 1. Sol Katalog Paneli (Masaüstünde solda sabit, Mobilde alttan/tam ekran sheet) */}
       {isCatalogOpen && (
-        <aside className="w-[38vw] min-w-[380px] max-w-[540px] h-full z-30 shrink-0 pointer-events-auto">
+        <aside className="fixed top-0 left-0 bottom-0 z-30 pointer-events-auto md:w-[38vw] md:min-w-[380px] md:max-w-[540px] w-full max-md:h-full">
           <CatalogDrawer onClose={() => setIsCatalogOpen(false)} />
         </aside>
       )}
-
-      {/* 2. Sağ / Ana Sahne Alanı (Katalog açılınca kalan alana göre otomatik daralır) */}
-      <div className="relative flex-1 h-full overflow-hidden">
-        {/* Tam Alan 3D Akvaryum Sahnesi */}
-        <div className="absolute inset-0 w-full h-full z-0">
+      {/* 2. Sağ Sahne ve Kontroller: Masaüstünde katalog açılınca sahne otomatik sağa kayar */}
+      <div
+        className={`relative flex-1 h-full min-w-0 overflow-hidden transition-all duration-300 ${
+          isCatalogOpen ? 'md:ml-[min(540px,max(38vw,380px))]' : ''
+        }`}
+      >
+        <div className="absolute inset-0 z-0">
           <AquariumScene onFpsUpdate={setFps} />
         </div>
-
-        {/* Sol Üst Marka & Gerçek Zamanlı FPS Kartı */}
-        <header className="absolute top-4 left-4 z-30 pointer-events-auto">
-          <div className="bg-slate-900/75 backdrop-blur-md border border-cyan-500/20 rounded-2xl px-4 py-2 flex items-center gap-3 shadow-lg">
-            <Fish className="w-6 h-6 text-cyan-400" />
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-white leading-none">
-                fishLab
-              </h1>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                3D Akvaryum Simülasyonu
-              </p>
-            </div>
-            <span
-              className={`ml-2 text-xs font-mono px-2.5 py-0.5 rounded-full border ${
-                fps >= 50
-                  ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                  : fps >= 30
-                  ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
-                  : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-              }`}
-            >
+        {/* Sol Üst Logo, FPS & Katalog Butonu */}
+        <div className="fixed top-3 left-4 z-20 flex items-center gap-2.5 pointer-events-auto transition-all duration-300">
+          <div className="bg-slate-900/80 backdrop-blur-xl border border-slate-700/70 rounded-2xl px-3.5 py-2 shadow-2xl flex items-center gap-2.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="font-extrabold tracking-tight text-sm text-white">
+              akvariumLab <span className="text-[11px] font-semibold text-cyan-400">0.1.0</span>
+            </span>
+            <span className="text-[11px] text-slate-400 font-mono">
               {fps} FPS
             </span>
           </div>
-        </header>
-
-        {/* Sol Üst Katalog Tetikleyici Butonu (Katalog kapalıyken görünür) */}
-        {!isCatalogOpen && (
-          <div className="absolute left-4 top-24 z-20 pointer-events-auto">
+          {!isCatalogOpen && (
             <button
+              type="button"
               onClick={() => setIsCatalogOpen(true)}
-              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold border backdrop-blur-md shadow-lg transition bg-slate-900/80 text-slate-200 border-slate-700/70 hover:bg-slate-800 hover:border-cyan-500/40"
+              className="group relative overflow-hidden bg-gradient-to-r from-cyan-500 via-sky-500 to-teal-400 hover:from-cyan-400 hover:via-sky-400 hover:to-teal-300 text-slate-950 font-extrabold text-xs px-4 py-2 rounded-2xl shadow-[0_0_25px_rgba(6,182,212,0.45)] border border-white/30 flex items-center gap-2 transition-all duration-200 hover:scale-[1.03] active:scale-[0.98]"
             >
-              <Fish className="w-4 h-4 text-cyan-400" />
-              <span>Katalog</span>
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-slate-950/15 group-hover:bg-slate-950/20 transition-colors">
+                <Fish className="w-3.5 h-3.5" />
+              </span>
+              <span className="tracking-wide">Katalog</span>
+            </button>
+          )}
+        </div>
+        {/* İşlem Engelleme / Sıcaklık Uyarı Toast Bildirimi */}
+        {actionError && (
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] w-[min(92vw,540px)] pointer-events-auto">
+            <div className="bg-amber-950/95 backdrop-blur-xl border border-amber-400/70 text-amber-100 rounded-2xl px-4 py-3 shadow-2xl flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="text-xs font-medium leading-snug">{actionError}</div>
+              </div>
+              <button
+                type="button"
+                onClick={clearActionError}
+                className="text-amber-300 hover:text-white transition shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+        {/* Ekosistem Uyarıları */}
+        {!actionError && warnings.length > 0 && (
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,520px)] pointer-events-auto">
+            <div className="bg-rose-950/90 backdrop-blur-xl border border-rose-500/60 text-rose-100 rounded-2xl px-4 py-2.5 shadow-2xl flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <div className="text-xs leading-snug space-y-1">
+                {warnings.slice(0, 2).map((w, i) => (
+                  <div key={i}>{w}</div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+        {/* Sağ Üst Sepet Butonu */}
+        <div className="fixed top-3 right-4 z-20 flex items-center gap-2 pointer-events-auto">
+          {!isCatalogOpen && (
+            <button
+              type="button"
+              onClick={() => setIsCartOpen((prev) => !prev)}
+              className="bg-slate-900/85 hover:bg-slate-800 backdrop-blur-xl border border-slate-700/70 text-white font-semibold text-xs px-3.5 py-2.5 rounded-xl shadow-xl flex items-center gap-2 transition"
+            >
+              <ShoppingCart className="w-4 h-4 text-cyan-400" />
+              <span>Sepet ({totalItemsCount})</span>
+              <span className="text-cyan-300 font-bold">
+                {totalPrice.toFixed(2)} ₺
+              </span>
+            </button>
+          )}
+        </div>
+        {/* Su Kimyası Paneli: Katalog kapalıyken sağ üstte dikey, açıkken altta tek şeritte */}
+        <div
+          className={`fixed z-20 pointer-events-auto transition-all duration-300 ${
+            isCatalogOpen
+              ? 'bottom-3 left-3 md:left-[calc(min(540px,max(38vw,380px))+16px)] right-40'
+              : 'top-16 right-4 w-72'
+          }`}
+        >
+          <SideStatusPanel isCatalogOpen={isCatalogOpen} />
+        </div>
+        {/* Katalog Açıkken Sepet Sağ Altta */}
+        {isCatalogOpen && (
+          <div className="fixed bottom-3 right-4 z-30 pointer-events-auto">
+            <button
+              type="button"
+              onClick={() => setIsCartOpen((prev) => !prev)}
+              className="bg-slate-900/90 hover:bg-slate-800 backdrop-blur-xl border border-slate-700/80 text-white font-semibold text-xs px-3.5 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2 transition"
+            >
+              <ShoppingCart className="w-4 h-4 text-cyan-400" />
+              <span>Sepet ({totalItemsCount})</span>
+              <span className="text-cyan-300 font-bold">
+                {totalPrice.toFixed(2)} ₺
+              </span>
             </button>
           </div>
         )}
-
-        {/* Sayfanın En Üst Kısmında Kullanıcının Göreceği Uyarı Şeridi */}
-        {warnings.length > 0 && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 max-w-[44%] w-max pointer-events-auto">
-            <div className="bg-rose-950/85 backdrop-blur-xl border border-rose-500/50 text-rose-100 px-3.5 py-2 rounded-2xl shadow-2xl flex items-center gap-2 text-xs">
-              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 animate-pulse" />
-              <span className="font-medium truncate">{warnings[0]}</span>
-              {warnings.length > 1 && (
-                <span className="text-[10px] font-bold bg-rose-500/30 text-rose-200 px-1.5 py-0.5 rounded-full shrink-0">
-                  +{warnings.length - 1}
-                </span>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Işık Eklendiğinde Eklenen Işığın Tam Üst Hizasında Yarı Saydam Saat Çubuğu */}
+        {/* Aydınlatma Süresi Kontrolü */}
         {hasLightAdded && (
           <div
-            className={`absolute ${
-              warnings.length > 0 ? 'top-16' : 'top-5'
-            } left-1/2 -translate-x-1/2 z-20 pointer-events-auto transition-all`}
+            className={`fixed z-20 w-64 bg-slate-900/88 backdrop-blur-xl border border-amber-400/40 rounded-2xl p-3 shadow-2xl pointer-events-auto ${
+              isCatalogOpen ? 'top-16 right-4' : 'bottom-20 right-4'
+            }`}
           >
-            <div className="bg-slate-900/55 hover:bg-slate-900/80 backdrop-blur-md border border-amber-400/30 rounded-full px-4 py-1.5 shadow-xl flex items-center gap-3 transition">
-              <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <input
-                type="range"
-                min={0}
-                max={16}
-                step={1}
-                value={lightHours}
-                onChange={(e) => setLightHours(Number(e.target.value))}
-                className="w-32 h-1.5 bg-slate-700/80 rounded-lg appearance-none cursor-pointer accent-amber-400"
-                title="Günlük Aydınlatma Süresi"
-              />
-              <span className="text-[11px] font-bold text-amber-200 whitespace-nowrap">
+            <div className="flex items-center justify-between text-xs mb-1.5">
+              <span className="flex items-center gap-1.5 font-semibold text-amber-300">
+                <Sun className="w-3.5 h-3.5" />
+                <span>Işık Süresi</span>
+              </span>
+              <span className="font-mono font-bold text-white">
                 {lightHours} saat/gün
               </span>
             </div>
+            <input
+              type="range"
+              min={0}
+              max={16}
+              step={1}
+              value={lightHours}
+              onChange={(e) => setLightHours(Number(e.target.value))}
+              className="w-full accent-amber-400 cursor-pointer"
+            />
           </div>
         )}
-
-        {/* Sağ Üst Kompakt Ekosistem & Litre Paneli */}
-        <aside className="absolute top-4 right-4 z-20 w-72 pointer-events-auto">
-          <SideStatusPanel />
-        </aside>
-
-        {/* Alt Orta SearchBar */}
-        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 w-[400px] max-w-[60%] pointer-events-auto">
-          <SearchBar />
-        </div>
-
-        {/* Sağ En Altta Sepet İkonu ve Açılır Sepet Penceresi */}
-        <div className="absolute bottom-5 right-4 z-30 flex flex-col items-end gap-2.5 pointer-events-auto">
-          {isCartOpen && (
-            <ShoppingCartPanel onClose={() => setIsCartOpen(false)} />
-          )}
-
-          <button
-            onClick={() => setIsCartOpen((prev) => !prev)}
-            className={`relative flex items-center gap-2.5 px-4 py-3 rounded-2xl border backdrop-blur-xl shadow-2xl transition ${
-              isCartOpen
-                ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-cyan-500/30'
-                : 'bg-slate-900/85 text-slate-100 border-slate-700/80 hover:bg-slate-800 hover:border-cyan-500/40'
+        {/* Arama Çubuğu: Katalog açılınca gizlenir */}
+        {!isCatalogOpen && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 w-[min(92vw,520px)] pointer-events-auto">
+            <SearchBar isCatalogOpen={isCatalogOpen} />
+          </div>
+        )}
+        {/* Sepet Çekmecesi */}
+        {isCartOpen && (
+          <div
+            className={`fixed right-4 z-40 w-[min(92vw,380px)] pointer-events-auto ${
+              isCatalogOpen ? 'bottom-16' : 'top-16'
             }`}
-            title="Alışveriş Sepeti"
           >
-            <div className="relative">
-              <ShoppingCart className="w-5 h-5" />
-              {totalItemsCount > 0 && (
-                <span
-                  className={`absolute -top-2 -right-2.5 text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
-                    isCartOpen
-                      ? 'bg-slate-950 text-cyan-300'
-                      : 'bg-cyan-500 text-slate-950'
-                  }`}
-                >
-                  {totalItemsCount}
-                </span>
-              )}
-            </div>
-            <span className="text-xs font-bold">
-              {totalPrice.toFixed(0)} ₺
-            </span>
-          </button>
-        </div>
+            <ShoppingCartPanel onClose={() => setIsCartOpen(false)} />
+          </div>
+        )}
       </div>
     </main>
   );

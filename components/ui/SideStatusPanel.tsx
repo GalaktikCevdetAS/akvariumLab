@@ -1,5 +1,4 @@
 'use client';
-
 import React, { useState } from 'react';
 import {
   Activity,
@@ -13,36 +12,197 @@ import {
   FlaskConical,
   ChevronDown,
   ChevronUp,
+  Sun,
 } from 'lucide-react';
 import { useAquariumStore } from '../../store/useAquariumStore';
+import { TankItem } from '../../lib/supabase/catalogService';
 import { getTankDimensionsCm } from '../../lib/simulation/ecosystemEngine';
 
-export default function SideStatusPanel() {
-  const { tankCapacity, setTankCapacity, ecosystemStatus } = useAquariumStore();
+interface SideStatusPanelProps {
+  isCatalogOpen?: boolean;
+}
+
+export default function SideStatusPanel({
+  isCatalogOpen = false,
+}: SideStatusPanelProps) {
+  const { tankCapacity, setTankCapacity, ecosystemStatus, tankItems, setClimate } =
+    useAquariumStore();
+  const [selectedCity, setSelectedCity] = useState(ecosystemStatus.city || 'istanbul');
+  const [selectedTimeOfDay, setSelectedTimeOfDay] = useState<'day' | 'night'>(
+    ecosystemStatus.timeOfDay || 'day'
+  );
+  const [manualTempEnabled, setManualTempEnabled] = useState(
+    typeof ecosystemStatus.manualWaterTemp === 'number'
+  );
+  const [manualTempValue, setManualTempValue] = useState(
+    ecosystemStatus.manualWaterTemp ?? 25
+  );
   const [errorsExpanded, setErrorsExpanded] = useState(false);
+
+  const handleCityChange = (city: string) => {
+    setSelectedCity(city);
+    if (setClimate) {
+      setClimate(city, selectedTimeOfDay, undefined, manualTempEnabled ? manualTempValue : null);
+    }
+  };
+
+  const handleTimeChange = (time: 'day' | 'night') => {
+    setSelectedTimeOfDay(time);
+    if (setClimate) {
+      setClimate(selectedCity, time, undefined, manualTempEnabled ? manualTempValue : null);
+    }
+  };
+
+  const handleToggleManualTemp = () => {
+    const next = !manualTempEnabled;
+    setManualTempEnabled(next);
+    if (setClimate) {
+      setClimate(selectedCity, selectedTimeOfDay, undefined, next ? manualTempValue : null);
+    }
+  };
+
+  const handleManualTempSlider = (val: number) => {
+    setManualTempValue(val);
+    if (setClimate && manualTempEnabled) {
+      setClimate(selectedCity, selectedTimeOfDay, undefined, val);
+    }
+  };
 
   const dims = getTankDimensionsCm(tankCapacity);
   const { waterVisuals } = ecosystemStatus;
   const warningCount = ecosystemStatus.warnings.length;
+  const safeTankItems: TankItem[] = Array.isArray(tankItems) ? tankItems : [];
+
+  const totalSandKg = safeTankItems
+    .filter(
+      (item: TankItem) =>
+        item.product.category === 'kumlar' &&
+        item.product.sub_category !== 'dekor'
+    )
+    .reduce((sum: number, item: TankItem) => sum + item.quantity, 0);
+
+  const maxSandKg = tankCapacity <= 50 ? 25 : tankCapacity <= 100 ? 50 : 90;
 
   const getBadgeTone = (isBad: boolean, isWarn: boolean) =>
     isBad
       ? 'text-rose-400 font-bold'
       : isWarn
-      ? 'text-amber-300 font-semibold'
-      : 'text-emerald-300 font-semibold';
+        ? 'text-amber-300 font-semibold'
+        : 'text-emerald-300 font-semibold';
+
+  const spectrumBadge =
+    ecosystemStatus.lightSpectrumType === 'uc-renk'
+      ? '3-Renk'
+      : ecosystemStatus.lightSpectrumType === 'beyaz'
+        ? 'Beyaz'
+        : ecosystemStatus.lightSpectrumType === 'beyaz-mavi'
+          ? 'Mavi-Beyaz'
+          : 'Işıksız';
+
+  if (isCatalogOpen) {
+    return (
+      <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-700/70 rounded-2xl px-3 py-2 shadow-2xl flex items-center justify-between gap-2 overflow-x-auto text-[11px] whitespace-nowrap">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Activity className="w-3.5 h-3.5 text-cyan-400" />
+          <span className="font-semibold text-slate-200">Su Kimyası</span>
+          <div className="bg-slate-800/80 rounded-lg p-0.5 flex items-center gap-0.5 ml-1">
+            {[50, 100, 200].map((vol) => (
+              <button
+                key={vol}
+                type="button"
+                onClick={() => setTankCapacity(vol)}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition ${
+                  tankCapacity === vol
+                    ? 'bg-cyan-500 text-slate-950'
+                    : 'text-slate-300 hover:bg-slate-700/70'
+                }`}
+              >
+                {vol}L
+              </button>
+            ))}
+          </div>
+        </div>
+        <span className="text-slate-400 shrink-0">
+          pH{' '}
+          <strong
+            className={getBadgeTone(
+              ecosystemStatus.ph < 6.0 || ecosystemStatus.ph > 8.2,
+              ecosystemStatus.ph < 6.4 || ecosystemStatus.ph > 7.8
+            )}
+          >
+            {ecosystemStatus.ph}
+          </strong>
+        </span>
+        <span className="text-slate-400 shrink-0">
+          Isı <strong className="text-slate-200">{ecosystemStatus.temperature}°C</strong>
+        </span>
+        <span className="text-slate-400 shrink-0">
+          NH3{' '}
+          <strong
+            className={getBadgeTone(
+              ecosystemStatus.ammonia >= 0.5,
+              ecosystemStatus.ammonia >= 0.15
+            )}
+          >
+            {ecosystemStatus.ammonia}
+          </strong>
+        </span>
+        <span className="text-slate-400 shrink-0">
+          O2{' '}
+          <strong
+            className={getBadgeTone(
+              ecosystemStatus.oxygen < 4.0,
+              ecosystemStatus.oxygen < 5.5
+            )}
+          >
+            {ecosystemStatus.oxygen}
+          </strong>
+        </span>
+        <span className="text-slate-400 shrink-0">
+          Bitki{' '}
+          <strong className="text-slate-200">
+            {ecosystemStatus.currentPlants}/{ecosystemStatus.maxPlants}
+          </strong>
+          {ecosystemStatus.currentPlants > 0 && (
+            <span className="text-emerald-300 ml-1">
+              (%{ecosystemStatus.photosynthesisEfficiency})
+            </span>
+          )}
+        </span>
+        <span className="text-slate-400 shrink-0">
+          Kum{' '}
+          <strong className="text-slate-200">
+            {totalSandKg}/{maxSandKg}kg
+          </strong>
+        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span
+            className="w-2.5 h-2.5 rounded-full border border-white/25"
+            style={{ backgroundColor: waterVisuals.color }}
+          />
+          <span className="text-slate-200 font-medium">{waterVisuals.label}</span>
+          {ecosystemStatus.isHealthy ? (
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+          ) : (
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-slate-900/85 backdrop-blur-xl border border-slate-700/70 rounded-2xl p-3.5 shadow-2xl space-y-2.5 max-h-[80vh] overflow-y-auto">
-      {/* 1. Tank Hacmi Seçici */}
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-          <Activity className="w-3.5 h-3.5 text-cyan-400" /> Su Kimyası
+          <Activity className="w-3.5 h-3.5 text-cyan-400" />
+          <span>Su Kimyası</span>
         </span>
         <div className="bg-slate-800/80 border border-slate-700/60 rounded-xl p-0.5 flex items-center gap-0.5">
           {[50, 100, 200].map((vol) => (
             <button
               key={vol}
+              type="button"
               onClick={() => setTankCapacity(vol)}
               className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
                 tankCapacity === vol
@@ -56,172 +216,228 @@ export default function SideStatusPanel() {
         </div>
       </div>
 
-      {/* 2. Fiziksel Ölçüler & Bitki Kapasitesi */}
-      <div className="flex items-center justify-between text-[10px] text-slate-400 bg-slate-800/50 px-2.5 py-1.5 rounded-xl border border-slate-700/40">
-        <span>
+      <div className="text-[11px] text-slate-400 flex items-center justify-between bg-slate-800/50 rounded-xl px-2.5 py-1.5">
+        <span>Tank Boyutu</span>
+        <span className="font-mono text-slate-200">
           {dims.widthCm}×{dims.depthCm}×{dims.heightCm} cm
         </span>
-        <span className="flex items-center gap-1 text-emerald-400 font-medium">
-          <Sprout className="w-3 h-3" /> {ecosystemStatus.currentPlants}/{ecosystemStatus.maxPlants} Bitki
-        </span>
       </div>
 
-      {/* 3. Dinamik Su Rengi & Alg Yoğunluğu */}
-      <div className="bg-slate-800/60 rounded-xl p-2 border border-slate-700/50 space-y-1">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] text-slate-400 flex items-center gap-1">
-            <Waves className="w-3 h-3 text-cyan-400" /> Su Rengi:
+      {/* Konum, Gece/Gündüz ve Dış Sıcaklık Kontrolü */}
+      <div className="bg-slate-800/60 rounded-xl p-2.5 space-y-2 border border-slate-700/50">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-slate-300 font-medium flex items-center gap-1">
+            📍 Konum & İklim
           </span>
-          <span className="text-[11px] font-semibold text-slate-100 flex items-center gap-1.5">
-            <span
-              className="w-2.5 h-2.5 rounded-full border border-white/30 shadow-sm"
-              style={{ backgroundColor: waterVisuals.color }}
-            />
-            {waterVisuals.label}
+          <span className="text-amber-300 font-mono text-[11px] font-bold">
+            Dış: {ecosystemStatus.outdoorTemp ?? 20}°C
           </span>
         </div>
-        <div className="flex justify-between text-[10px] text-slate-400 pt-0.5 border-t border-slate-700/40">
-          <span>Alg Yoğunluğu:</span>
+        <div className="flex items-center gap-1.5">
+          <select
+            value={selectedCity}
+            onChange={(e) => handleCityChange(e.target.value)}
+            className="flex-1 bg-slate-900 border border-slate-700 text-slate-200 text-[11px] rounded-lg px-2 py-1 outline-none cursor-pointer"
+          >
+            <option value="istanbul">İstanbul</option>
+            <option value="ankara">Ankara</option>
+            <option value="izmir">İzmir</option>
+            <option value="antalya">Antalya</option>
+            <option value="trabzon">Trabzon</option>
+            <option value="diyarbakir">Diyarbakır</option>
+            <option value="erzurum">Erzurum</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => handleTimeChange(selectedTimeOfDay === 'day' ? 'night' : 'day')}
+            className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${
+              selectedTimeOfDay === 'day'
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
+            }`}
+          >
+            {selectedTimeOfDay === 'day' ? '☀️ Gündüz' : '🌙 Gece'}
+          </button>
+        </div>
+
+        <div className="pt-1 border-t border-slate-700/50 space-y-1">
+          <div className="flex items-center justify-between text-[10px]">
+            <span className="text-slate-400">Su Isısı Modu</span>
+            <button
+              type="button"
+              onClick={handleToggleManualTemp}
+              className={`px-1.5 py-0.5 rounded font-semibold transition ${
+                manualTempEnabled
+                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                  : 'bg-slate-700/70 text-slate-300 hover:bg-slate-600'
+              }`}
+            >
+              {manualTempEnabled ? 'Manuel Test' : 'Otomatik (İklim)'}
+            </button>
+          </div>
+          {manualTempEnabled && (
+            <div className="flex items-center gap-2">
+              <input
+                type="range"
+                min={10}
+                max={38}
+                step={0.5}
+                value={manualTempValue}
+                onChange={(e) => handleManualTempSlider(Number(e.target.value))}
+                className="flex-1 accent-cyan-400 cursor-pointer"
+              />
+              <span className="text-[11px] font-mono font-bold text-cyan-300 w-11 text-right">
+                {manualTempValue}°C
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5 text-xs">
+        <div className="bg-slate-800/60 rounded-xl p-2 flex items-center justify-between">
+          <span className="text-slate-400 flex items-center gap-1">
+            <Droplet className="w-3.5 h-3.5 text-sky-400" />
+            pH
+          </span>
           <span
             className={getBadgeTone(
-              ecosystemStatus.algaeLevel >= 50,
-              ecosystemStatus.algaeLevel >= 25
+              ecosystemStatus.ph < 6.0 || ecosystemStatus.ph > 8.2,
+              ecosystemStatus.ph < 6.4 || ecosystemStatus.ph > 7.8
             )}
           >
-            %{ecosystemStatus.algaeLevel}
+            {ecosystemStatus.ph}
+          </span>
+        </div>
+        <div className="bg-slate-800/60 rounded-xl p-2 flex items-center justify-between">
+          <span className="text-slate-400 flex items-center gap-1">
+            <Thermometer className="w-3.5 h-3.5 text-amber-400" />
+            Isı
+          </span>
+          <span className="text-slate-200 font-semibold">
+            {ecosystemStatus.temperature}°C
+          </span>
+        </div>
+        <div className="bg-slate-800/60 rounded-xl p-2 flex items-center justify-between">
+          <span className="text-slate-400 flex items-center gap-1">
+            <FlaskConical className="w-3.5 h-3.5 text-rose-400" />
+            NH3
+          </span>
+          <span
+            className={getBadgeTone(
+              ecosystemStatus.ammonia >= 0.5,
+              ecosystemStatus.ammonia >= 0.15
+            )}
+          >
+            {ecosystemStatus.ammonia}
+          </span>
+        </div>
+        <div className="bg-slate-800/60 rounded-xl p-2 flex items-center justify-between">
+          <span className="text-slate-400 flex items-center gap-1">
+            <Wind className="w-3.5 h-3.5 text-cyan-300" />
+            O2
+          </span>
+          <span
+            className={getBadgeTone(
+              ecosystemStatus.oxygen < 4.0,
+              ecosystemStatus.oxygen < 5.5
+            )}
+          >
+            {ecosystemStatus.oxygen} mg/L
+          </span>
+        </div>
+        <div className="bg-slate-800/60 rounded-xl p-2 flex items-center justify-between">
+          <span className="text-slate-400 flex items-center gap-1">
+            <Sprout className="w-3.5 h-3.5 text-emerald-400" />
+            Bitki
+          </span>
+          <span className="text-slate-200 font-semibold">
+            {ecosystemStatus.currentPlants}/{ecosystemStatus.maxPlants}
+          </span>
+        </div>
+        <div className="bg-slate-800/60 rounded-xl p-2 flex items-center justify-between">
+          <span className="text-slate-400 flex items-center gap-1">
+            <Waves className="w-3.5 h-3.5 text-indigo-300" />
+            Kum
+          </span>
+          <span className="text-slate-200 font-semibold">
+            {totalSandKg}/{maxSandKg} kg
           </span>
         </div>
       </div>
 
-      {/* 4. Azot Döngüsü (NH3 Amonyak / NO2 Nitrit / NO3 Nitrat) */}
-      <div className="bg-slate-800/50 rounded-xl p-2 border border-slate-700/40 space-y-1">
-        <div className="text-[10px] font-semibold text-slate-300 flex items-center gap-1">
-          <FlaskConical className="w-3 h-3 text-purple-400" /> Azot Döngüsü (mg/L)
-        </div>
-        <div className="grid grid-cols-3 gap-1.5 text-center pt-0.5">
-          <div className="bg-slate-900/60 rounded-lg py-1 px-1">
-            <div className="text-[9px] text-slate-400">NH₃ Amonyak</div>
-            <div
-              className={`text-[11px] ${getBadgeTone(
-                ecosystemStatus.ammonia >= 0.5,
-                ecosystemStatus.ammonia >= 0.2
-              )}`}
-            >
-              {ecosystemStatus.ammonia}
-            </div>
+      {/* Bitki Fotosentez & Günlük Oksijen Dengesi Kartı */}
+      {ecosystemStatus.currentPlants > 0 && (
+        <div className="bg-emerald-950/35 border border-emerald-500/30 rounded-xl p-2.5 text-[11px] space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-emerald-300 font-semibold flex items-center gap-1">
+              <Sun className="w-3.5 h-3.5 text-amber-300" />
+              <span>Fotosentez ({spectrumBadge})</span>
+            </span>
+            <span className="font-mono font-bold text-emerald-200">
+              %{ecosystemStatus.photosynthesisEfficiency}
+            </span>
           </div>
-          <div className="bg-slate-900/60 rounded-lg py-1 px-1">
-            <div className="text-[9px] text-slate-400">NO₂ Nitrit</div>
-            <div
-              className={`text-[11px] ${getBadgeTone(
-                ecosystemStatus.nitrite >= 0.8,
-                ecosystemStatus.nitrite >= 0.3
-              )}`}
+          <div className="flex items-center justify-between text-slate-300">
+            <span>Net Günlük Bitki O2:</span>
+            <span
+              className={`font-mono font-semibold ${
+                ecosystemStatus.plantNetOxygenDelta >= 0
+                  ? 'text-emerald-400'
+                  : 'text-rose-400'
+              }`}
             >
-              {ecosystemStatus.nitrite}
-            </div>
-          </div>
-          <div className="bg-slate-900/60 rounded-lg py-1 px-1">
-            <div className="text-[9px] text-slate-400">NO₃ Nitrat</div>
-            <div
-              className={`text-[11px] ${getBadgeTone(
-                ecosystemStatus.nitrate >= 45,
-                ecosystemStatus.nitrate >= 25
-              )}`}
-            >
-              {ecosystemStatus.nitrate}
-            </div>
+              {ecosystemStatus.plantNetOxygenDelta >= 0 ? '+' : ''}
+              {ecosystemStatus.plantNetOxygenDelta.toFixed(2)} mg/L
+            </span>
           </div>
         </div>
+      )}
+
+      <div className="bg-slate-800/60 rounded-xl p-2.5 flex items-center justify-between text-xs">
+        <div className="flex items-center gap-2">
+          <span
+            className="w-3.5 h-3.5 rounded-full border border-white/25 shrink-0"
+            style={{ backgroundColor: waterVisuals.color }}
+          />
+          <div>
+            <div className="text-slate-200 font-medium leading-tight">
+              {waterVisuals.label}
+            </div>
+            <div className="text-[10px] text-slate-400">
+              Alg: %{ecosystemStatus.algaeLevel} • {ecosystemStatus.ppm} ppm
+            </div>
+          </div>
+        </div>
+        {ecosystemStatus.isHealthy ? (
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        ) : (
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+        )}
       </div>
 
-      {/* 5. Çözünmüş Gazlar (O2 & CO2) */}
-      <div className="bg-slate-800/50 rounded-xl p-2 border border-slate-700/40 space-y-1">
-        <div className="text-[10px] font-semibold text-slate-300 flex items-center gap-1">
-          <Wind className="w-3 h-3 text-sky-400" /> Gaz Dengesi
-        </div>
-        <div className="grid grid-cols-2 gap-1.5 text-center">
-          <div className="bg-slate-900/60 rounded-lg py-1 px-1">
-            <div className="text-[9px] text-slate-400">O₂ (Oksijen)</div>
-            <div
-              className={`text-[11px] ${getBadgeTone(
-                ecosystemStatus.oxygen <= 4.5,
-                ecosystemStatus.oxygen <= 6.0
-              )}`}
-            >
-              {ecosystemStatus.oxygen} mg/L
-            </div>
-          </div>
-          <div className="bg-slate-900/60 rounded-lg py-1 px-1">
-            <div className="text-[9px] text-slate-400">CO₂ (Karbondioksit)</div>
-            <div
-              className={`text-[11px] ${getBadgeTone(
-                ecosystemStatus.co2 >= 32,
-                ecosystemStatus.co2 >= 24
-              )}`}
-            >
-              {ecosystemStatus.co2} ppm
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 6. Mineraller (PPM, GH/KH), pH ve Sıcaklık */}
-      <div className="grid grid-cols-3 gap-1.5 text-center">
-        <div className="bg-slate-800/60 rounded-xl p-1.5 border border-slate-700/40">
-          <div className="text-[9px] text-slate-400">TDS / Mineral</div>
-          <div className="text-[11px] font-bold text-cyan-300 mt-0.5">{ecosystemStatus.ppm} ppm</div>
-          <div className="text-[8px] text-slate-500">
-            GH {ecosystemStatus.gh} / KH {ecosystemStatus.kh}
-          </div>
-        </div>
-        <div className="bg-slate-800/60 rounded-xl p-1.5 border border-slate-700/40">
-          <div className="text-[9px] text-slate-400 flex items-center justify-center gap-0.5">
-            <Droplet className="w-2.5 h-2.5 text-cyan-400" /> pH
-          </div>
-          <div className="text-[11px] font-bold text-white mt-0.5">{ecosystemStatus.ph}</div>
-        </div>
-        <div className="bg-slate-800/60 rounded-xl p-1.5 border border-slate-700/40">
-          <div className="text-[9px] text-slate-400 flex items-center justify-center gap-0.5">
-            <Thermometer className="w-2.5 h-2.5 text-orange-400" /> Isı
-          </div>
-          <div className="text-[11px] font-bold text-white mt-0.5">
-            {ecosystemStatus.temperature}°C
-          </div>
-        </div>
-      </div>
-
-      {/* 7. Gizli "Hatalar" Çekmecesi (Tıklandığında detayları açılır) */}
-      {warningCount === 0 ? (
-        <div className="flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/30 p-2 rounded-xl text-emerald-300 text-[11px]">
-          <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
-          <span>Ekosistem dengede.</span>
-        </div>
-      ) : (
-        <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl overflow-hidden">
+      {warningCount > 0 && (
+        <div className="border border-rose-500/40 bg-rose-950/40 rounded-xl overflow-hidden">
           <button
+            type="button"
             onClick={() => setErrorsExpanded((prev) => !prev)}
-            className="w-full flex items-center justify-between px-2.5 py-2 text-left text-rose-300 hover:bg-rose-500/15 transition"
+            className="w-full px-2.5 py-2 flex items-center justify-between text-xs text-rose-200 font-semibold hover:bg-rose-900/30 transition"
           >
-            <span className="flex items-center gap-1.5 text-[11px] font-semibold">
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-              <span>Hatalar ({warningCount})</span>
+            <span className="flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+              <span>Uyarılar ({warningCount})</span>
             </span>
             {errorsExpanded ? (
-              <ChevronUp className="w-3.5 h-3.5 text-rose-400" />
+              <ChevronUp className="w-3.5 h-3.5" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-rose-400" />
+              <ChevronDown className="w-3.5 h-3.5" />
             )}
           </button>
-
           {errorsExpanded && (
-            <div className="px-2.5 pb-2 pt-1 space-y-1.5 border-t border-rose-500/20 max-h-32 overflow-y-auto">
-              {ecosystemStatus.warnings.map((warning, idx) => (
-                <div
-                  key={idx}
-                  className="text-[10px] text-rose-200 leading-snug bg-rose-950/50 px-2 py-1.5 rounded-lg border border-rose-500/20"
-                >
-                  • {warning}
+            <div className="px-2.5 pb-2.5 space-y-1 text-[11px] text-rose-100/90">
+              {ecosystemStatus.warnings.map((w, idx) => (
+                <div key={idx} className="leading-snug">
+                  • {w}
                 </div>
               ))}
             </div>

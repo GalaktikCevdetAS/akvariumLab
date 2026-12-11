@@ -4,6 +4,10 @@ import React, { useMemo, useRef, useEffect } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { PlacedSceneItem, TankBounds } from '@/types/aquarium';
+import {
+  getAirPumpOutletCount,
+  isAirDrivenDevice,
+} from '@/lib/simulation/ecosystemEngine';
 
 interface EquipmentConnectionsAndBubblesProps {
   items: PlacedSceneItem[];
@@ -32,34 +36,58 @@ export function EquipmentConnectionsAndBubbles({
 }: EquipmentConnectionsAndBubblesProps) {
   const instancedBubblesRef = useRef<THREE.InstancedMesh>(null);
 
-  const { airPumps, aerators } = useMemo(() => {
+  const { airPumps, airDrivenTargets, motorizedFilters } = useMemo(() => {
     const pumps = items.filter((i) => i.product.sub_category === 'hava-motorlari');
-    const stonesAndFilters = items.filter(
-      (i) =>
-        i.product.sub_category === 'hava-taslari' ||
-        i.product.sub_category === 'filtreler'
-    );
-    return { airPumps: pumps, aerators: stonesAndFilters };
+    const airTargets = items.filter((i) => isAirDrivenDevice(i.product));
+    const motorized = items.filter((i) => {
+      if (isAirDrivenDevice(i.product)) return false;
+      const sub = (i.product.sub_category || '').toLowerCase();
+      const slug = (i.product.slug || '').toLowerCase();
+      return (
+        sub === 'filtreler' ||
+        sub === 'ic-filtreler' ||
+        slug.includes('ic-filtre') ||
+        slug.includes('selale') ||
+        slug.includes('kafa')
+      );
+    });
+    return {
+      airPumps: pumps,
+      airDrivenTargets: airTargets,
+      motorizedFilters: motorized,
+    };
   }, [items]);
 
+  const outletSlots = useMemo(() => {
+    const slots: THREE.Vector3[] = [];
+    for (const pump of airPumps) {
+      const outlets = getAirPumpOutletCount(pump.product);
+      const baseX = (pump.position?.[0] ?? -tankBounds.width / 2 - 0.78) + 0.18;
+      const baseY = (pump.position?.[1] ?? -tankBounds.height / 2) + 0.14;
+      const baseZ = pump.position?.[2] ?? 0;
+
+      if (outlets >= 2) {
+        for (let k = 0; k < outlets; k++) {
+          const offsetZ = k === 0 ? -0.085 : k === 1 ? 0.085 : (k - 1) * 0.08;
+          slots.push(new THREE.Vector3(baseX, baseY, baseZ + offsetZ));
+        }
+      } else {
+        slots.push(new THREE.Vector3(baseX, baseY, baseZ));
+      }
+    }
+    return slots;
+  }, [airPumps, tankBounds.width, tankBounds.height]);
+
+  const connectedAirTargets = useMemo(
+    () => airDrivenTargets.slice(0, outletSlots.length),
+    [airDrivenTargets, outletSlots.length]
+  );
+
   const tubeGeometries = useMemo(() => {
-    if (airPumps.length === 0 || aerators.length === 0) return [];
+    if (outletSlots.length === 0 || connectedAirTargets.length === 0) return [];
 
-    const airDrivenTargets = aerators.filter(
-      (a) =>
-        a.product.sub_category === 'hava-taslari' ||
-        a.product.needs_air_pump === true
-    );
-    if (airDrivenTargets.length === 0) return [];
-
-    const primaryPump = airPumps[0];
-    const pumpPos = new THREE.Vector3(
-      (primaryPump.position?.[0] ?? -tankBounds.width / 2 - 0.78) + 0.18,
-      (primaryPump.position?.[1] ?? -tankBounds.height / 2) + 0.14,
-      primaryPump.position?.[2] ?? 0
-    );
-
-    return airDrivenTargets.map((aerator) => {
+    return connectedAirTargets.map((aerator, idx) => {
+      const pumpPos = outletSlots[idx];
       const targetPos = new THREE.Vector3(
         aerator.position?.[0] ?? 0,
         (aerator.position?.[1] ?? tankBounds.substrateTop) + 0.18,
@@ -79,7 +107,7 @@ export function EquipmentConnectionsAndBubbles({
 
       return new THREE.TubeGeometry(curve, 36, 0.012, 8, false);
     });
-  }, [airPumps, aerators, tankBounds]);
+  }, [outletSlots, connectedAirTargets, tankBounds]);
 
   useEffect(() => {
     return () => {
@@ -99,9 +127,7 @@ export function EquipmentConnectionsAndBubbles({
   );
 
   const bubbleParticles = useMemo<BubbleParticle[]>(() => {
-    const activeAerators = aerators.filter(
-      (a) => !a.product.needs_air_pump || airPumps.length > 0
-    );
+    const activeAerators = [...connectedAirTargets, ...motorizedFilters];
     if (activeAerators.length === 0) return [];
 
     const perSource = Math.floor(MAX_BUBBLES / activeAerators.length);
@@ -109,8 +135,7 @@ export function EquipmentConnectionsAndBubbles({
 
     activeAerators.forEach((src) => {
       const ox = src.position?.[0] ?? 0;
-      const isMotorFilter =
-        src.product.sub_category === 'filtreler' && !src.product.needs_air_pump;
+      const isMotorFilter = !isAirDrivenDevice(src.product);
       const oy =
         (src.position?.[1] ?? tankBounds.substrateTop) +
         (isMotorFilter ? 0.72 : 0.25);
@@ -138,7 +163,7 @@ export function EquipmentConnectionsAndBubbles({
     });
 
     return list;
-  }, [aerators, airPumps.length, tankBounds]);
+  }, [connectedAirTargets, motorizedFilters, tankBounds]);
 
   useFrame((state, delta) => {
     const mesh = instancedBubblesRef.current;

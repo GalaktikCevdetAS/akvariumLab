@@ -30,3 +30,15 @@ export interface PlacedSceneItem {
   rotation?: [number, number, number];
   scale?: number;
 }
+
+export interface PlacedEquipment {
+  instanceId: string;
+  productId: string;
+  product: Product;
+  zone: 'internal' | 'internal-wall' | 'external';
+  position: [number, number, number];
+  rotationY: number;
+  rotation?: [number, number, number];
+  footprintRadius: number;
+  hoseMeters: number;
+}

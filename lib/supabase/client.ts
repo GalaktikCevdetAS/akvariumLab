@@ -1,8 +1,11 @@
-import { createClient as createSupabaseClient, SupabaseClient } from '@supabase/supabase-js';
+import {
+  createClient as createSupabaseClient,
+  SupabaseClient,
+} from '@supabase/supabase-js';
 
 let supabaseInstance: SupabaseClient | null = null;
 
-export const createClient = () => {
+export const createClient = (): SupabaseClient | null => {
   if (supabaseInstance) {
     return supabaseInstance;
   }
@@ -17,3 +20,5 @@ export const createClient = () => {
   supabaseInstance = createSupabaseClient(supabaseUrl, supabaseKey);
   return supabaseInstance;
 };
+
+export const supabase: SupabaseClient | null = createClient();
